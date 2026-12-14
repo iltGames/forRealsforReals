@@ -160,6 +160,13 @@ local function reportLoot(loot)
     addon.RefreshDashboard()
 end
 
+local function toggleDashboard()
+    addon.ToggleDashboard(session, lifetime, realsPerCrate)
+end
+
+SLASH_FORREALSFORREALS1 = "/frfr"
+SlashCmdList.FORREALSFORREALS = toggleDashboard
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, event, first, second)
@@ -179,9 +186,7 @@ events:SetScript("OnEvent", function(self, event, first, second)
         hooksecurefunc(C_Container, "UseContainerItem", rememberBagUse)
     elseif event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
-        addon.CreateLauncher(lifetime, function()
-            addon.ToggleDashboard(session, lifetime, realsPerCrate)
-        end)
+        addon.CreateLauncher(lifetime, toggleDashboard)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
         refreshBags()
     elseif event == "LOOT_READY" and not reportedWindow then

@@ -2,7 +2,7 @@
 
 See what a Damaged Undermine Supply Crate was worth when you opened it in WoW Forever. The addon prices the loot using your local Auctionator cache and prints the estimated total and gold per Tarnished Undermine Real in chat.
 
-Click the crate icon by the minimap to see this session, all-time totals, and the history of individual crates. Each crate keeps its estimated value from when it was opened. The addon marks items without a cached price and uses five Reals per crate for the gold-per-Real calculation.
+Type `/frfr` or click the crate icon by the minimap to see this session, all-time totals, and the history of individual crates. Each crate keeps its estimated value from when it was opened. The addon marks items without a cached price and uses five Reals per crate for the gold-per-Real calculation.
 
 ## Install
 
