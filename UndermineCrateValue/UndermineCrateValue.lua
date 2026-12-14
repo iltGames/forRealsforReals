@@ -1,0 +1,205 @@
+local addonName, addon = ...
+addon.title = "forRealsforReals"
+
+local crateIDs = { [272151] = true, [293714] = true }
+local realsPerCrate = 5
+local session = { crates = 0, copper = 0, unpriced = 0 }
+local crateStacks = {}
+local lifetime, reportedCrates
+local lastUse, pendingLoot, reportedWindow
+
+local function printChat(message)
+    DEFAULT_CHAT_FRAME:AddMessage("|cff40c7eb" .. addon.title .. "|r " .. message)
+end
+
+function addon.FormatMoney(copper)
+    copper = math.floor(copper + 0.5)
+    local gold, silver, coins = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    if gold > 0 then
+        return ("%dg %02ds %02dc"):format(gold, silver, coins)
+    elseif silver > 0 then
+        return ("%ds %02dc"):format(silver, coins)
+    end
+    return ("%dc"):format(coins)
+end
+local money = addon.FormatMoney
+
+local function crateInSlot(bag, slot)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    if info and crateIDs[info.itemID] then
+        local guid = C_Item.GetItemGUID(ItemLocation:CreateFromBagAndSlot(bag, slot))
+        return guid, info.stackCount
+    end
+end
+
+local function scanBags()
+    local stacks = {}
+    for bag = 0, NUM_BAG_SLOTS do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local guid, count = crateInSlot(bag, slot)
+            if guid then
+                stacks[guid] = count
+            end
+        end
+    end
+    return stacks
+end
+
+local function refreshBags()
+    crateStacks = scanBags()
+    -- Keep partially looted crates marked until the corresponding stack shrinks.
+    for guid, reportedCount in pairs(reportedCrates) do
+        local count = crateStacks[guid]
+        reportedCrates[guid] = count and count >= reportedCount and count or nil
+    end
+end
+
+local function rememberBagUse(bag, slot)
+    local guid, count = crateInSlot(bag, slot)
+    lastUse = nil
+    if guid then
+        crateStacks[guid] = count
+        lastUse = { guid = guid, expires = GetTime() + 5 }
+    end
+end
+
+local function readLoot()
+    local itemCount = GetNumLootItems()
+    if itemCount == 0 then
+        return
+    end
+
+    local guid, hasOtherItemSource
+    if GetLootSourceInfo then
+        for slot = 1, itemCount do
+            local sources = { GetLootSourceInfo(slot) }
+            for index = 1, #sources, 2 do
+                local source = sources[index]
+                if crateStacks[source] then
+                    guid = source
+                    break
+                elseif type(source) == "string" and source:match("^Item%-") then
+                    hasOtherItemSource = true
+                end
+            end
+            if guid then
+                break
+            end
+        end
+    end
+
+    local confirmed = guid ~= nil
+    if not guid and not hasOtherItemSource and lastUse and lastUse.expires >= GetTime() then
+        guid = lastUse.guid
+    end
+    if not guid then
+        return
+    end
+
+    local prices = Auctionator and Auctionator.API and Auctionator.API.v1
+    local priceByLink = prices and prices.GetAuctionPriceByItemLink
+    local copper, unpriced = 0, 0
+    for slot = 1, itemCount do
+        if GetLootSlotType(slot) == Enum.LootSlotType.Item then
+            local _, _, quantity = GetLootSlotInfo(slot)
+            local link = GetLootSlotLink(slot)
+            local price = link and priceByLink and priceByLink(addonName, link)
+            quantity = quantity and quantity > 0 and quantity or 1
+            if type(price) == "number" and price > 0 and price < math.huge then
+                copper = copper + price * quantity
+            else
+                unpriced = unpriced + quantity
+            end
+        end
+    end
+    if copper > 0 or unpriced > 0 then
+        return { guid = guid, confirmed = confirmed, copper = copper, unpriced = unpriced }
+    end
+end
+
+local function valueText(copper, reals, unpriced)
+    local missing = unpriced > 0 and (" | %d unpriced"):format(unpriced) or ""
+    if copper == 0 and unpriced > 0 then
+        return "Auction value unavailable" .. missing
+    end
+    local label = unpriced > 0 and "Known AH value " or "Estimated AH value "
+    return label .. money(copper) .. " | " .. money(copper / reals) .. " per Real" .. missing
+end
+
+local function reportLoot(loot)
+    reportedWindow = true
+    local count = crateStacks[loot.guid]
+    if reportedCrates[loot.guid] then
+        -- An immediate next click can beat BAG_UPDATE_DELAYED when opening a stack.
+        local currentCount = scanBags()[loot.guid]
+        if not currentCount or currentCount >= reportedCrates[loot.guid] then
+            return
+        end
+        count = currentCount
+        crateStacks[loot.guid] = currentCount
+    end
+    reportedCrates[loot.guid] = count
+
+    for _, totals in ipairs({ session, lifetime }) do
+        totals.crates = totals.crates + 1
+        totals.copper = totals.copper + loot.copper
+        totals.unpriced = totals.unpriced + loot.unpriced
+    end
+    local name, realm = UnitFullName("player")
+    if not realm or realm == "" then
+        realm = GetRealmName()
+    end
+    lifetime.history[#lifetime.history + 1] = {
+        openedAt = GetServerTime(),
+        character = name .. " - " .. realm,
+        copper = loot.copper,
+        reals = realsPerCrate,
+        unpriced = loot.unpriced,
+    }
+    printChat("Damaged Undermine Supply Crate | " .. valueText(loot.copper, realsPerCrate, loot.unpriced))
+    addon.RefreshDashboard()
+end
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:SetScript("OnEvent", function(self, event, first, second)
+    if event == "ADDON_LOADED" and first == addonName then
+        UndermineCrateValueDB = UndermineCrateValueDB or { crates = 0, copper = 0, unpriced = 0 }
+        UndermineCrateValueCharacterDB = UndermineCrateValueCharacterDB or {}
+        lifetime = UndermineCrateValueDB
+        lifetime.history = lifetime.history or {}
+        reportedCrates = UndermineCrateValueCharacterDB
+        self:UnregisterEvent("ADDON_LOADED")
+        self:RegisterEvent("PLAYER_LOGIN")
+        self:RegisterEvent("PLAYER_ENTERING_WORLD")
+        self:RegisterEvent("BAG_UPDATE_DELAYED")
+        self:RegisterEvent("LOOT_READY")
+        self:RegisterEvent("LOOT_OPENED")
+        self:RegisterEvent("LOOT_CLOSED")
+        hooksecurefunc(C_Container, "UseContainerItem", rememberBagUse)
+    elseif event == "PLAYER_LOGIN" then
+        self:UnregisterEvent("PLAYER_LOGIN")
+        addon.CreateLauncher(lifetime, function()
+            addon.ToggleDashboard(session, lifetime, realsPerCrate)
+        end)
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
+        refreshBags()
+    elseif event == "LOOT_READY" and not reportedWindow then
+        local loot = readLoot()
+        if loot and loot.confirmed then
+            reportLoot(loot)
+        elseif loot and not pendingLoot then
+            pendingLoot = loot
+        end
+    elseif event == "LOOT_OPENED" then
+        if not reportedWindow then
+            local loot = pendingLoot or readLoot()
+            if loot and (loot.confirmed or second == true or second == 1) then
+                reportLoot(loot)
+            end
+        end
+        lastUse, pendingLoot = nil, nil
+    elseif event == "LOOT_CLOSED" then
+        lastUse, pendingLoot, reportedWindow = nil, nil, nil
+    end
+end)

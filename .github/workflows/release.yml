@@ -1,0 +1,81 @@
+name: Publish release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Package addon
+        id: package
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          archive="$(python3 scripts/package.py "$RELEASE_TAG")"
+          printf 'archive=%s\n' "$archive" >> "$GITHUB_OUTPUT"
+
+      - name: Attach ZIP to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          set -euo pipefail
+          filename="${ARCHIVE##*/}"
+          assets="$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name')"
+          if grep -Fxq -- "$filename" <<< "$assets"; then
+            existing="$(mktemp -d)"
+            gh release download "$RELEASE_TAG" --pattern "$filename" --dir "$existing"
+            cmp "$ARCHIVE" "$existing/$filename"
+          else
+            gh release upload "$RELEASE_TAG" "$ARCHIVE"
+          fi
+
+      - name: Upload ZIP to CurseForge
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_PROJECT_ID: ${{ vars.CF_PROJECT_ID }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CF_API_TOKEN" || ! "$CF_PROJECT_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Configure CF_API_TOKEN as an Actions secret and CF_PROJECT_ID as an Actions variable."
+            exit 1
+          fi
+
+          api=https://wow.curseforge.com/api
+          versions="$(curl --fail --silent --show-error --max-time 30 \
+            --header "X-Api-Token: $CF_API_TOKEN" "$api/game/versions")"
+          version_id="$(jq -er '
+            map(select(.gameVersionTypeID == 88568 and .name == "1.60.1"))
+            | if length == 1 then .[0].id else error("Could not uniquely resolve WoW Forever 1.60.1") end
+          ' <<< "$versions")"
+          metadata="$(jq -c --argjson version "$version_id" '
+            .release | {
+              displayName: ("forRealsforReals " + .tag_name),
+              changelog: (if .body == null or .body == "" then "Release " + .tag_name else .body end),
+              changelogType: "markdown",
+              gameVersions: [$version],
+              releaseType: (if .prerelease then "beta" else "release" end),
+              relations: {projects: [{slug: "auctionator", type: "optionalDependency"}]}
+            }
+          ' "$GITHUB_EVENT_PATH")"
+          upload="$(curl --fail-with-body --silent --show-error --max-time 120 \
+            --header "X-Api-Token: $CF_API_TOKEN" \
+            --form-string "metadata=$metadata" \
+            --form "file=@$ARCHIVE;type=application/zip" \
+            "$api/projects/$CF_PROJECT_ID/upload-file")"
+          jq -er '.id | "CurseForge file ID: \(.)"' <<< "$upload"

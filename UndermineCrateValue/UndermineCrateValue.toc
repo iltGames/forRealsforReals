@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: forRealsforReals
+## Notes: Values Damaged Undermine Supply Crates with local Auctionator prices and saves each opening.
+## Version: 1.2.0
+## OptionalDeps: Auctionator
+## SavedVariables: UndermineCrateValueDB
+## SavedVariablesPerCharacter: UndermineCrateValueCharacterDB
+
+UndermineCrateValue.lua
+History.lua
+Launcher.lua
