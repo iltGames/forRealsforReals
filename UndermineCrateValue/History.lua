@@ -1,14 +1,16 @@
 local _, addon = ...
 
 local rowsPerPage = 10
+local rowHeight, listWidth = 24, 638
 local window, session, lifetime, realsPerCrate
 local page = 1
+local expandedEntry
 local columns = {
-    { label = "Opened", x = 8, width = 124, align = "LEFT" },
+    { label = "Opened", x = 29, width = 110, align = "LEFT" },
     { label = "Character", x = 142, width = 190, align = "LEFT" },
     { label = "Estimated AH value", x = 344, width = 114, align = "RIGHT" },
     { label = "Gold per Real", x = 472, width = 96, align = "RIGHT" },
-    { label = "Unpriced", x = 580, width = 70, align = "RIGHT" },
+    { label = "Unpriced", x = 580, width = 54, align = "RIGHT" },
 }
 
 local function makeCells(parent, font)
@@ -39,7 +41,46 @@ local function renderSummary(card, totals)
     card.rate:SetText(rate)
 end
 
-local function render()
+local function renderDrops(row, drops)
+    local details = window.details
+    local count = drops and #drops or 0
+    local lineCount = math.max(1, count)
+    for index = 1, lineCount do
+        local line = details.lines[index]
+        if not line then
+            line = details:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            line:SetPoint("TOPLEFT", details, "TOPLEFT", 29, -4 - (index - 1) * 20)
+            line:SetSize(listWidth - 37, 20)
+            line:SetJustifyH("LEFT")
+            line:SetWordWrap(false)
+            details.lines[index] = line
+        end
+        local drop = drops and drops[index]
+        local text = "Loot details were not recorded for this crate."
+        if drop then
+            text = drop.name
+            if drop.icon then
+                text = ("|T%s:14:14|t %s"):format(tostring(drop.icon), text)
+            end
+            if drop.quantity then
+                text = text .. (" x%d"):format(drop.quantity)
+            end
+        end
+        line:SetText(text)
+        line:Show()
+    end
+    for index = lineCount + 1, #details.lines do
+        details.lines[index]:Hide()
+    end
+    details:ClearAllPoints()
+    details:SetPoint("TOPLEFT", row, "BOTTOMLEFT")
+    local height = 8 + lineCount * 20
+    details:SetHeight(height)
+    details:Show()
+    return height
+end
+
+local function render(revealDrops)
     renderSummary(window.session, session)
     renderSummary(window.lifetime, lifetime)
 
@@ -66,20 +107,40 @@ local function render()
         window.empty:Hide()
     end
 
+    local scrollOffset = window.scroll:GetVerticalScroll()
+    local offset, expandedTop, expandedBottom = 0
+    window.details:Hide()
     for index, row in ipairs(window.rows) do
         local entry = history[firstIndex - index + 1]
+        row.entry = entry
         if entry then
             local hasPrice = entry.copper > 0 or entry.unpriced == 0
+            local expanded = entry == expandedEntry
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", window.content, "TOPLEFT", 0, -offset)
+            row.toggle:SetText(expanded and "−" or "+")
             row.cells[1]:SetText(date("%Y-%m-%d %H:%M", entry.openedAt))
             row.cells[2]:SetText(entry.character)
             row.cells[3]:SetText(hasPrice and addon.FormatMoney(entry.copper) or "Unavailable")
             row.cells[4]:SetText(hasPrice and addon.FormatMoney(entry.copper / entry.reals) or "-")
             row.cells[5]:SetText(entry.unpriced > 0 and tostring(entry.unpriced) or "-")
             row:Show()
+            if expanded then
+                expandedTop = offset
+                offset = offset + renderDrops(row, entry.drops)
+                expandedBottom = offset + rowHeight
+            end
+            offset = offset + rowHeight
         else
             row:Hide()
         end
     end
+    window.content:SetHeight(math.max(1, offset))
+    window.scroll:UpdateScrollChildRect()
+    if revealDrops and expandedBottom then
+        scrollOffset = math.min(expandedTop, math.max(scrollOffset, expandedBottom - window.scroll:GetHeight()))
+    end
+    window.scroll:SetVerticalScroll(math.min(scrollOffset, window.scroll:GetVerticalScrollRange()))
 end
 
 local function makeSummary(title, x)
@@ -116,6 +177,8 @@ local function makePageButton(label, x, step)
     button:SetText(label)
     button:SetScript("OnClick", function()
         page = page + step
+        expandedEntry = nil
+        window.scroll:SetVerticalScroll(0)
         render()
     end)
     return button
@@ -143,22 +206,52 @@ local function createWindow()
     window.status:SetPoint("TOPLEFT", window, "TOPLEFT", 22, -127)
 
     local header = CreateFrame("Frame", nil, window)
-    header:SetSize(662, 22)
+    header:SetSize(listWidth, 22)
     header:SetPoint("TOPLEFT", window, "TOPLEFT", 14, -146)
     local headings = makeCells(header, "GameFontNormalSmall")
     for index, column in ipairs(columns) do
         headings[index]:SetText(column.label)
     end
 
+    local scroll = CreateFrame("ScrollFrame", nil, window, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", header, "BOTTOMLEFT")
+    scroll:SetSize(listWidth, rowsPerPage * rowHeight)
+    window.scroll = scroll
+
+    local content = CreateFrame("Frame", nil, scroll)
+    content:SetSize(listWidth, 1)
+    scroll:SetScrollChild(content)
+    window.content = content
+
+    local details = CreateFrame("Frame", nil, content)
+    details:SetWidth(listWidth)
+    details.lines = {}
+    local detailBackground = details:CreateTexture(nil, "BACKGROUND")
+    detailBackground:SetAllPoints()
+    detailBackground:SetColorTexture(0.14, 0.20, 0.24, 0.45)
+    window.details = details
+
     window.rows = {}
     for index = 1, rowsPerPage do
-        local row = CreateFrame("Frame", nil, window)
-        row:SetSize(662, 24)
-        row:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -(index - 1) * 24)
+        local row = CreateFrame("Button", nil, content)
+        row:SetSize(listWidth, rowHeight)
         local background = row:CreateTexture(nil, "BACKGROUND")
         background:SetAllPoints()
         background:SetColorTexture(1, 1, 1, index % 2 == 0 and 0.07 or 0.025)
+        local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+        highlight:SetAllPoints()
+        highlight:SetColorTexture(1, 1, 1, 0.10)
+        row.toggle = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        row.toggle:SetPoint("LEFT", row, "LEFT", 8, 0)
         row.cells = makeCells(row, "GameFontHighlight")
+        row:SetScript("OnClick", function(self)
+            if expandedEntry == self.entry then
+                expandedEntry = nil
+            else
+                expandedEntry = self.entry
+            end
+            render(true)
+        end)
         window.rows[index] = row
     end
 
@@ -180,6 +273,8 @@ function addon.ToggleDashboard(sessionTotals, lifetimeTotals, crateCost)
     end
     session, lifetime, realsPerCrate = sessionTotals, lifetimeTotals, crateCost
     page = 1
+    expandedEntry = nil
+    window.scroll:SetVerticalScroll(0)
     render()
     window:Show()
 end

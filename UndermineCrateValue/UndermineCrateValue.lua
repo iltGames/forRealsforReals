@@ -7,20 +7,31 @@ local session = { crates = 0, copper = 0, unpriced = 0 }
 local crateStacks = {}
 local lifetime, reportedCrates
 local lastUse, pendingLoot, reportedWindow
+local chatCoinFormats = {
+    g = "|cffffd100%s|r |TInterface\\MoneyFrame\\UI-GoldIcon:12:12|t",
+    s = "|cffc7c7cf%s|r |TInterface\\MoneyFrame\\UI-SilverIcon:12:12|t",
+    c = "|cffeda55f%s|r |TInterface\\MoneyFrame\\UI-CopperIcon:12:12|t",
+}
 
 local function printChat(message)
     DEFAULT_CHAT_FRAME:AddMessage("|cff40c7eb" .. addon.title .. "|r " .. message)
 end
 
-function addon.FormatMoney(copper)
+local function formatCoin(amount, unit, pad, chat)
+    local text = pad and ("%02d"):format(amount) or tostring(amount)
+    return chat and chatCoinFormats[unit]:format(text) or text .. unit
+end
+
+function addon.FormatMoney(copper, chat)
     copper = math.floor(copper + 0.5)
     local gold, silver, coins = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local copperText = formatCoin(coins, "c", gold > 0 or silver > 0, chat)
     if gold > 0 then
-        return ("%dg %02ds %02dc"):format(gold, silver, coins)
+        return formatCoin(gold, "g", false, chat) .. " " .. formatCoin(silver, "s", true, chat) .. " " .. copperText
     elseif silver > 0 then
-        return ("%ds %02dc"):format(silver, coins)
+        return formatCoin(silver, "s", false, chat) .. " " .. copperText
     end
-    return ("%dc"):format(coins)
+    return copperText
 end
 local money = addon.FormatMoney
 
@@ -99,21 +110,35 @@ local function readLoot()
     local prices = Auctionator and Auctionator.API and Auctionator.API.v1
     local priceByLink = prices and prices.GetAuctionPriceByItemLink
     local copper, unpriced = 0, 0
+    local drops = {}
+    local slotTypes = Enum.LootSlotType
     for slot = 1, itemCount do
-        if GetLootSlotType(slot) == Enum.LootSlotType.Item then
-            local _, _, quantity = GetLootSlotInfo(slot)
-            local link = GetLootSlotLink(slot)
-            local price = link and priceByLink and priceByLink(addonName, link)
-            quantity = quantity and quantity > 0 and quantity or 1
-            if type(price) == "number" and price > 0 and price < math.huge then
-                copper = copper + price * quantity
+        local slotType = GetLootSlotType(slot)
+        if slotType == slotTypes.Item or slotType == slotTypes.Currency or slotType == slotTypes.Money then
+            local icon, name, quantity = GetLootSlotInfo(slot)
+            if slotType == slotTypes.Money then
+                name = name and name:gsub("%s+", " ")
+                quantity = nil
             else
-                unpriced = unpriced + quantity
+                name = name or "Unknown loot"
+                quantity = quantity and quantity > 0 and quantity or 1
+            end
+            if name and name ~= "" then
+                drops[#drops + 1] = { name = name, quantity = quantity, icon = icon }
+            end
+            if slotType == slotTypes.Item then
+                local link = GetLootSlotLink(slot)
+                local price = link and priceByLink and priceByLink(addonName, link)
+                if type(price) == "number" and price > 0 and price < math.huge then
+                    copper = copper + price * quantity
+                else
+                    unpriced = unpriced + quantity
+                end
             end
         end
     end
     if copper > 0 or unpriced > 0 then
-        return { guid = guid, confirmed = confirmed, copper = copper, unpriced = unpriced }
+        return { guid = guid, confirmed = confirmed, copper = copper, unpriced = unpriced, drops = drops }
     end
 end
 
@@ -123,7 +148,7 @@ local function valueText(copper, reals, unpriced)
         return "Auction value unavailable" .. missing
     end
     local label = unpriced > 0 and "Known AH value " or "Estimated AH value "
-    return label .. money(copper) .. " | " .. money(copper / reals) .. " per Real" .. missing
+    return label .. money(copper, true) .. " | " .. money(copper / reals, true) .. " per Real" .. missing
 end
 
 local function reportLoot(loot)
@@ -155,6 +180,7 @@ local function reportLoot(loot)
         copper = loot.copper,
         reals = realsPerCrate,
         unpriced = loot.unpriced,
+        drops = loot.drops,
     }
     printChat("Damaged Undermine Supply Crate | " .. valueText(loot.copper, realsPerCrate, loot.unpriced))
     addon.RefreshDashboard()
