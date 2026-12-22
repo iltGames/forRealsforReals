@@ -22,7 +22,7 @@ assert(loadfile("UndermineCrateValue/Daily.lua"))("UndermineCrateValue", addon)
 local function fire(...) handler(nil, ...) end
 local function check(n, id)
     local done, total = addon.DailyProgress()
-    assert(total == 78 and done == n, ("expected %d, got %d/%d"):format(n, done, total))
+    assert(total == 82 and done == n, ("expected %d, got %d/%d"):format(n, done, total))
     if id then assert(UndermineCrateValueDailyDB[id] == now) end
 end
 local real = "|Hcurrency:3469|h[Real]|h"
@@ -66,6 +66,17 @@ ForeverDungeonJournalCharacterDB = {realLoot={["Sunken Temple"]={["Dreamscythe &
 check(1, 3588)
 ForeverDungeonJournalCharacterDB = nil
 check(1)
+UndermineCrateValueDailyDB = {}
+-- Mini raptors each have their own daily reward, including encounter-only gains.
+map = 3001
+for i, id in ipairs({3503, 3597, 3505, 3600}) do
+    fire("BOSS_KILL", id)
+    fire("CHAT_MSG_CURRENCY", "You receive " .. real .. ".")
+    check(i, id)
+end
+for _, instance in ipairs(addon.instances) do
+    if instance.map == map then assert(instance.count == 4 and #instance == 10) end
+end
 UndermineCrateValueDailyDB = {}
 local n = 0
 for _, instance in ipairs(addon.instances) do
