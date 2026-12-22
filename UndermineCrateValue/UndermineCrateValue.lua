@@ -186,12 +186,34 @@ local function reportLoot(loot)
     addon.RefreshDashboard()
 end
 
-local function toggleDashboard()
-    addon.ToggleDashboard(session, lifetime, realsPerCrate)
+local function toggleDashboard(message)
+    addon.ToggleDashboard(session, lifetime, realsPerCrate, message == "daily")
 end
 
 SLASH_FORREALSFORREALS1 = "/frfr"
 SlashCmdList.FORREALSFORREALS = toggleDashboard
+
+-- Accept only the visible confirmation for the exact merchant selection.
+-- Let Blizzard handle the purchase and the quantity the player chose.
+local function confirmCratePurchase(which, _, _, data)
+    if not lifetime or not lifetime.autoConfirmCrates then return end
+    if which ~= "CONFIRM_PURCHASE_TOKEN_ITEM" and which ~= "CONFIRM_PURCHASE_NONREFUNDABLE_ITEM" then
+        return
+    end
+    if not MerchantFrame or not MerchantFrame:IsShown() or type(data) ~= "table"
+        or type(data.index) ~= "number" or data.index ~= MerchantFrame.itemIndex
+        or type(data.count) ~= "number" or data.count <= 0 or data.count ~= MerchantFrame.count then
+        return
+    end
+    local itemID = GetMerchantItemID(data.index)
+    if not crateIDs[itemID] then return end
+    if data.link and tonumber(data.link:match("item:(%d+)")) ~= itemID then return end
+
+    local dialog = StaticPopup_FindVisible(which)
+    if dialog and dialog.data == data and dialog:IsShown() then
+        StaticPopup_OnClick(dialog, 1)
+    end
+end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
@@ -213,6 +235,7 @@ events:SetScript("OnEvent", function(self, event, first, second)
     elseif event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
         addon.CreateLauncher(lifetime, toggleDashboard)
+        hooksecurefunc("StaticPopup_Show", confirmCratePurchase)
     elseif event == "PLAYER_ENTERING_WORLD" or event == "BAG_UPDATE_DELAYED" then
         refreshBags()
     elseif event == "LOOT_READY" and not reportedWindow then

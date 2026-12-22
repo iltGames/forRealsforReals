@@ -184,20 +184,44 @@ local function makePageButton(label, x, step)
     return button
 end
 
+local dashboard
 local function createWindow()
-    window = CreateFrame("Frame", "UndermineCrateValueHistoryFrame", UIParent, "BasicFrameTemplateWithInset")
-    window:Hide()
-    window:SetSize(690, 469)
-    window:SetPoint("CENTER", UIParent, "CENTER")
-    window:SetFrameStrata("DIALOG")
-    window:SetClampedToScreen(true)
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", window.StartMoving)
-    window:SetScript("OnDragStop", window.StopMovingOrSizing)
-    window.TitleText:SetText(addon.title)
-    table.insert(UISpecialFrames, window:GetName())
+    dashboard = CreateFrame("Frame", "UndermineCrateValueHistoryFrame", UIParent, "BasicFrameTemplateWithInset")
+    dashboard:Hide()
+    dashboard:SetSize(690, 499)
+    dashboard:SetPoint("CENTER", UIParent, "CENTER")
+    dashboard:SetFrameStrata("DIALOG")
+    dashboard:SetClampedToScreen(true)
+    dashboard:SetMovable(true)
+    dashboard:EnableMouse(true)
+    dashboard:RegisterForDrag("LeftButton")
+    dashboard:SetScript("OnDragStart", dashboard.StartMoving)
+    dashboard:SetScript("OnDragStop", dashboard.StopMovingOrSizing)
+    dashboard.TitleText:SetText(addon.title)
+    table.insert(UISpecialFrames, dashboard:GetName())
+
+    local confirm = CreateFrame("CheckButton", nil, dashboard, "UICheckButtonTemplate")
+    confirm:SetSize(26, 26)
+    confirm:SetPoint("TOPLEFT", dashboard, "TOPLEFT", 414, -27)
+    local label = confirm:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    label:SetPoint("LEFT", confirm, "RIGHT", 2, 0)
+    label:SetText("Auto-confirm crate purchases")
+    confirm:SetChecked(UndermineCrateValueDB.autoConfirmCrates == true)
+    confirm:SetScript("OnClick", function(self)
+        UndermineCrateValueDB.autoConfirmCrates = self:GetChecked() == true
+    end)
+    confirm:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Auto-confirm crate purchases")
+        GameTooltip:AddLine("Skip confirmation when you buy Damaged Undermine Supply Crates, including stacks. Applies to all characters.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    confirm:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    window = CreateFrame("Frame", nil, dashboard)
+    window:SetPoint("TOPLEFT", 0, -30)
+    window:SetPoint("BOTTOMRIGHT")
+    addon.CreateDailyPanel(dashboard, window)
 
     window.session = makeSummary("This session", 14)
     window.lifetime = makeSummary("All time", 351)
@@ -264,11 +288,11 @@ local function createWindow()
     window.older = makePageButton("Older", -16, 1)
 end
 
-function addon.ToggleDashboard(sessionTotals, lifetimeTotals, crateCost)
+function addon.ToggleDashboard(sessionTotals, lifetimeTotals, crateCost, daily)
     if not window then
         createWindow()
-    elseif window:IsShown() then
-        window:Hide()
+    elseif dashboard:IsShown() and not daily then
+        dashboard:Hide()
         return
     end
     session, lifetime, realsPerCrate = sessionTotals, lifetimeTotals, crateCost
@@ -276,11 +300,12 @@ function addon.ToggleDashboard(sessionTotals, lifetimeTotals, crateCost)
     expandedEntry = nil
     window.scroll:SetVerticalScroll(0)
     render()
-    window:Show()
+    addon.SelectDaily(daily)
+    dashboard:Show()
 end
 
 function addon.RefreshDashboard()
-    if window and window:IsShown() then
+    if dashboard and dashboard:IsShown() then
         render()
     end
 end

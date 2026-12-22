@@ -4,6 +4,16 @@ See what a Damaged Undermine Supply Crate was worth when you opened it in WoW Fo
 
 Type `/frfr` or click the crate icon by the minimap to see this session, all-time totals, and the history of individual crates. Each crate keeps its estimated value from when it was opened. The addon marks items without a cached price and uses five Reals per crate for the gold-per-Real calculation.
 
+## Crate purchases
+
+Enable **Auto-confirm crate purchases** in `/frfr` to skip the confirmation when you buy Damaged Undermine Supply Crates. This account-wide option is off by default. It accepts the quantity you select, including stacks, and leaves other purchases alone.
+
+## Daily Reals
+
+Open **Daily Reals** in `/frfr` or type `/frfr daily`. Select an instance or wing to see which bosses you have looted since the last daily reset. Each encounter counts once, even when it awards several Reals.
+
+Progress is per character. The tracker matches personal loot messages or positive currency changes to the source of the Real. If the source is unavailable, it uses the most recent eligible boss kill within 15 minutes in the same instance. It also reads matching records from ForeverDungeonJournal when available. Unlooted means no gain was recorded today. Earlier runs may be missing if neither addon tracked them.
+
 ## Install
 
 Install the latest ZIP from [GitHub Releases](https://github.com/iltGames/forRealsforReals/releases) by extracting it into `World of Warcraft/_forever_/Interface/AddOns`. Keep the `UndermineCrateValue` folder name to retain saved data from existing installations. Enable Auctionator and use its normal auction tools to populate your local price cache.
