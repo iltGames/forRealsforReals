@@ -202,9 +202,11 @@ local function confirmCratePurchase(which, _, _, data)
     end
     if not MerchantFrame or not MerchantFrame:IsShown() or type(data) ~= "table"
         or type(data.index) ~= "number" or data.index ~= MerchantFrame.itemIndex
-        or type(data.count) ~= "number" or data.count <= 0 or data.count ~= MerchantFrame.count then
+        or type(data.count) ~= "number" or data.count <= 0 then
         return
     end
+    -- A normal click leaves MerchantFrame.count nil, but the popup includes one crate.
+    if data.count ~= (MerchantFrame.count or 1) then return end
     local itemID = GetMerchantItemID(data.index)
     if not crateIDs[itemID] then return end
     if data.link and tonumber(data.link:match("item:(%d+)")) ~= itemID then return end
